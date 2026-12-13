@@ -1,0 +1,19 @@
+# Build output and TypeScript cache
+/dist/
+*.tsbuildinfo
+
+# Installed dependencies and npm cache
+/node_modules/
+/.npm/
+
+# Local environment variables
+.env
+.env.*
+!.env.example
+
+# Logs and test coverage
+/logs/
+*.log
+/coverage/
+/.nyc_output/
+*.lcov
