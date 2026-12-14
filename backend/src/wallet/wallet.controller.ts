@@ -22,18 +22,12 @@ export class WalletController {
     }
 
 
-    //temp
-    @Get(':address/transfers/test')
-testTransfers(@Param('address') address: string) {
-    return this.walletService.testTransfers(this.validateAddress(address));
-    }
-
     @Get(':address/transfers')  
     getTransfers(@Param('address') address: string, @Query('direction') direction: unknown, @Query('category') category: unknown, @Query('limit') limit: unknown, @Query('pageKey') pageKey: unknown, @Query('tokenAddress') tokenAddress: unknown,){
         const wallet = this.validateAddress(address);
         const selectedDirection = direction ?? "out";
         const selectedCategory = category ?? "all";
-        const rawLimit = limit ?? 20;
+        const rawLimit = limit ?? "20";
         
         if(selectedDirection !== "in" && selectedDirection !== "out"){throw new BadRequestException("Invalid direction");}
         if (selectedCategory !== 'all' && selectedCategory !== 'eth' && selectedCategory !== 'erc20') {throw new BadRequestException('Invalid category');}

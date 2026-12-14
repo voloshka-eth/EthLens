@@ -1,4 +1,4 @@
-import {Injectable, NotFoundException, BadGatewayException} from '@nestjs/common';
+import {Injectable, NotFoundException, BadGatewayException, HttpException} from '@nestjs/common';
 import {formatEther, TransactionNotFoundError, TransactionReceipt,
     erc20Abi, parseEventLogs, formatUnits,
     numberToBytes
@@ -25,10 +25,12 @@ export class TransactionService {
                 throw new NotFoundException("Transaction was not found");
             };
 
+            if(error instanceof HttpException){throw error;}
             throw new BadGatewayException("Ethereum RPC request failed");
         });
 
-        const receipt = tx.blockNumber === null ? null : await this.blockchainService.getTransactionReceipt(hash).catch(() => {
+        const receipt = tx.blockNumber === null ? null : await this.blockchainService.getTransactionReceipt(hash).catch((error : unknown) => {
+            if(error instanceof HttpException){throw error;}
             throw new BadGatewayException("Transaction receipt unavailable");
         });
 
@@ -36,10 +38,11 @@ export class TransactionService {
             throw new BadGatewayException("Transaction block changed, please retry")
         }
 
-        const tokenTransfers = receipt ? await this.decodeErc20Transfers(receipt) : null;
+        const blockNumber = receipt?.blockNumber ?? tx.blockNumber;
+        const tokenTransfers = receipt?.logs && blockNumber != null ? await this.decodeErc20Transfers(receipt, blockNumber) : null;
          
         return { 
-            chainID : 1,
+            chainId : 1,
             hash : hash,
             from : tx.from,
             to : tx.to ?? null,
@@ -51,33 +54,34 @@ export class TransactionService {
             nonce : tx.nonce,
             input : tx.input,
             type : tx.type,
-            receipt : receipt ? this.mapReceipt(receipt) : null,
+            receipt : receipt ? this.mapReceipt(receipt, tx.type === 'eip4844') : null,
             tokenTransfers : tokenTransfers
                 }
         }
 
 
-        private mapReceipt(receipt : TransactionReceipt) : ReceiptDTO { 
-            const executionFee = receipt.gasUsed * receipt.effectiveGasPrice;
-            const blobFee = receipt.blobGasUsed != null && receipt.blobGasPrice != null ? receipt.blobGasPrice * receipt.blobGasUsed : receipt.type === 'eip4844' ? null : 0n;
-            const totalFee = blobFee === null ? null : executionFee + blobFee;
+        private mapReceipt(receipt : TransactionReceipt, isBlobTransaction : boolean) : ReceiptDTO { 
+            const executionFee = receipt.gasUsed == null || receipt.effectiveGasPrice == null ? null : receipt.gasUsed * receipt.effectiveGasPrice;
+            const hasBlobFee = isBlobTransaction || receipt.type === 'eip4844' || receipt.blobGasUsed != null || receipt.blobGasPrice != null;
+            const blobFee = receipt.blobGasUsed != null && receipt.blobGasPrice != null ? receipt.blobGasPrice * receipt.blobGasUsed : hasBlobFee ? null : 0n;
+            const totalFee = executionFee === null || blobFee === null ? null : executionFee + blobFee;
             
             return {
-                status : receipt.status,
+                status : receipt.status ?? 'unknown',
                 blockHash : receipt.blockHash,
-                transactionIndex : receipt.transactionIndex,
-                gasUsed : receipt.gasUsed.toString(),
-                effectiveGasPriceWei : receipt.effectiveGasPrice.toString(),
-                executionFeeWei : executionFee.toString(),
+                transactionIndex : receipt.transactionIndex ?? null,
+                gasUsed : receipt.gasUsed?.toString() ?? null,
+                effectiveGasPriceWei : receipt.effectiveGasPrice?.toString() ?? null,
+                executionFeeWei : executionFee?.toString() ?? null,
                 blobFeeWei : blobFee?.toString() ?? null,
                 feeWei : totalFee?.toString() ?? null,
                 feeEth : totalFee === null ? null: formatEther(totalFee),
                 contractAddress : receipt.contractAddress ?? null,
-                logsCount : receipt.logs.length
+                logsCount : receipt.logs?.length ?? null
             }
         }
 
-        private async decodeErc20Transfers(receipt : TransactionReceipt): Promise<Erc20TransferDTO[]>{
+        private async decodeErc20Transfers(receipt : TransactionReceipt, blockNumber : bigint): Promise<Erc20TransferDTO[]>{
             const logs = parseEventLogs({
                 abi : erc20Abi,
                 eventName : 'Transfer',
@@ -93,7 +97,7 @@ export class TransactionService {
                 let metadata = metaDataCache.get(key);
                 
                 if(!metadata){
-                    metadata = await this.blockchainService.getTokenMetadata(tokenAddress, receipt.blockNumber);
+                    metadata = await this.blockchainService.getTokenMetadata(tokenAddress, blockNumber);
                     metaDataCache.set(key, metadata)
                 }
                 const {from, to, value} = log.args;

@@ -2,7 +2,7 @@ import {ReceiptDTO} from "./receipt.dto"
 import {Erc20TransferDTO} from "./erc20-transfer.dto"
 
 export interface TransactionDTO{
-    chainID : number;
+    chainId : number;
     hash : string;
     from : string;
     to : string | null;

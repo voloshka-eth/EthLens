@@ -1,4 +1,4 @@
-import {Injectable, BadGatewayException } from '@nestjs/common';
+import {Injectable, BadGatewayException, HttpException } from '@nestjs/common';
 import {formatEther, formatUnits, numberToHex} from "viem";
 import type {Address} from "viem";
 import {BlockchainService} from "../blockchain/blockchain.service";
@@ -14,9 +14,7 @@ export class WalletService {
     constructor(private readonly blockchainService : BlockchainService){}
 
     async getBalance(address : Address):Promise<WalletBalanceDTO>{
-        const balance = await this.blockchainService.getBalance(address).catch(()=>{
-            throw new BadGatewayException("Unable to retrieve wallet balance");
-        });
+        const balance = await this.blockchainService.getBalance(address);
 
         return {
             chainId : 1,
@@ -24,27 +22,6 @@ export class WalletService {
             balanceWei : balance.toString(),
             balanceEth : formatEther(balance),
         };
-    }
-
-    //temp
-    async testTransfers(address: Address) {
-    return await this.blockchainService
-        .getAssetTransfers({
-            fromBlock: '0x0',
-            toBlock: 'latest',
-            fromAddress: address,
-
-            category: [
-                'external',
-                'internal',
-                'erc20',
-            ],
-
-            withMetadata: true,
-            excludeZeroValue: true,
-            order: 'desc',
-            maxCount: '0x5',
-        });
     }
 
     private mapTransfer(transfer : AlchemyTransfer, address : Address) : WalletTransferDTO{
@@ -106,7 +83,8 @@ export class WalletService {
             nextPageKey : response.pageKey || null,
             hasMore : Boolean(response.pageKey),
             }
-        } catch{
+        } catch(error : unknown){
+            if(error instanceof HttpException){throw error;}
             throw new BadGatewayException("Unable to retrieve wallet transfer");
         }
 
