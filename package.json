@@ -1,0 +1,12 @@
+{
+  "name": "ethlens",
+  "version": "0.1.0",
+  "private": true,
+  "engines": {
+    "node": "^22.12.0 || >=24"
+  },
+  "scripts": {
+    "start": "node scripts/start.mjs",
+    "demo": "node scripts/start.mjs --demo"
+  }
+}
