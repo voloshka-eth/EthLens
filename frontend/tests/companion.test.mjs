@@ -29,6 +29,17 @@ test('pairing is single-use, session-isolated, validated, revocable and rate-lim
     assert.equal((await action('poll',receiver)).target,target.toLowerCase());
     await action('ack',{...receiver,target:target.toLowerCase()});
     assert.equal((await action('poll',receiver)).target,null);
+    assert.equal((await action('share',{...sender,type:'text',value:target})).status,401);
+    assert.equal((await action('inbox',receiver)).status,401);
+    assert.equal((await action('share',{...receiver,type:'snapshot',value:'{"name":"package"}'})).status,400);
+    assert.equal((await action('share',{...receiver,type:'text',value:target})).status,200);
+    assert.equal((await action('inbox',sender)).shared.value,target);
+    assert.equal((await action('inbox',sender)).shared,null);
+    const snapshot=JSON.stringify({version:1,graph:{nodes:[{id:'a'}],edges:[{id:'one'}]}});
+    assert.equal((await action('share',{...receiver,type:'snapshot',value:snapshot})).status,200);
+    assert.equal((await action('inbox',{...sender,id:second.id})).status,401);
+    assert.deepEqual((await action('inbox',sender)).shared,{type:'snapshot',value:snapshot});
+    assert.equal((await action('share',{...receiver,type:'snapshot',value:'a'.repeat(262145)})).status,413);
     await action('disconnect',receiver);
     assert.equal((await action('send',{...sender,target})).status,401);
     for(let i=0;i<6;i++)await action('pair',{code:'12341234'});

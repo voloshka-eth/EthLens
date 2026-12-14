@@ -1,6 +1,6 @@
 export type Category = 'all' | 'eth' | 'erc20';
 export type Direction = 'both' | 'in' | 'out';
-export interface Node { id:string; address:string; depth?:number; expanded?:boolean }
+export interface Node { id:string; address:string; depth?:number; expanded?:boolean; manual?:boolean }
 export interface Edge {
   id:string; source:string; target:string; hash:string; blockNumber:string; timestamp:string|null;
   category:'external'|'internal'|'erc20'; tokenAddress:string|null; symbol:string|null;
@@ -30,6 +30,7 @@ export interface Snapshot {
   edgeId?:string;
   sample?:boolean;
   links?:{from:string;to:string}[];
+  removedNodes?:string[];
 }
 export const defaults:Query = {category:'all',direction:'both',depth:2,limit:10,maxExpansions:8};
 export const addr = /^0x[0-9a-f]{40}$/i, hash = /^0x[0-9a-f]{64}$/i;
@@ -65,6 +66,15 @@ export function mergeGraph(base:Graph, incoming:Graph):Graph {
   const edges = new Map(base.edges.map(e => [e.id,e]));
   for (const e of incoming.edges) if (nodes.has(e.source) && nodes.has(e.target)) edges.set(e.id,e);
   return {...base,nodes:[...nodes.values()],edges:[...edges.values()]};
+}
+export function excludeNodes(graph:Graph,removed:string[]):Graph {
+  if(!removed.length)return graph;
+  const excluded=new Set(removed);
+  const nodes=graph.nodes.filter(node=>!excluded.has(node.id));
+  const edges=graph.edges.filter(edge=>!excluded.has(edge.source)&&!excluded.has(edge.target));
+  const rootAddress=excluded.has(graph.rootAddress)?nodes[0]?.id??'':graph.rootAddress;
+  return {...graph,nodes,edges,rootAddress,pagination:rootAddress===graph.rootAddress?graph.pagination:undefined,
+    expansions:graph.expansions?.filter(expansion=>!excluded.has(expansion.address))};
 }
 export function fixture(count:number, edgeCount=count*2):Graph {
   const nodes = Array.from({length:count},(_,i)=>({id:hex(i+111,40),address:hex(i+111,40)}));
@@ -109,7 +119,9 @@ export function parseSnapshot(raw:string):Snapshot {
   // Receipts and provider pagination are reloaded on demand after import.
   const links=Array.isArray(s.links)?s.links.slice(0,500).filter(link=>link&&typeof link.from==='string'&&
     typeof link.to==='string'&&hash.test(link.from)&&hash.test(link.to)&&link.from!==link.to):[];
-  return {...s, name:s.name.slice(0,80), notes:s.notes.slice(0,4000),tx:null,annotations,links,sample:s.sample===true,
+  const removedNodes=Array.isArray(s.removedNodes)?[...new Set(s.removedNodes.slice(0,10000).filter(id=>typeof id==='string'&&addr.test(id))
+    .map(id=>id.toLowerCase()).filter(id=>!ids.has(id)))]:[];
+  return {...s, name:s.name.slice(0,80), notes:s.notes.slice(0,4000),tx:null,annotations,links,removedNodes,sample:s.sample===true,
     selection:ids.has(s.selection)?s.selection:graph.rootAddress,edgeId:typeof s.edgeId==='string'&&edgeIds.has(s.edgeId)?s.edgeId:undefined,
     graph:{chainId:1,rootAddress:graph.rootAddress,nodes:graph.nodes,edges:graph.edges,stats:graph.stats}};
 }

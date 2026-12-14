@@ -12,12 +12,15 @@ const profiles=[
 ];
 const MAX_NODES=600, MAX_EDGES=1200, LABEL_COUNT=12;
 export interface Action { id:string;text:string;active?:boolean;group?:string;disabled?:boolean }
-export interface Panel {title:string;lines:string[];actions:Action[]}
+export interface Panel {
+  title:string;lines:string[];actions:Action[];clock?:string;
+  table?:{columns:string[];rows:{id:string;cells:string[]}[]};
+}
 export interface SceneOptions {
-  quality:Quality;motion:number;nodeBudget:number;edgeBudget:number;aggregate:boolean;accent:string;eth:string;token:string;
+  quality:Quality;motion:number;nodeBudget:number;edgeBudget:number;aggregate:boolean;accent:string;eth:string;token:string;gripSensitivity:number;
 }
 export interface Pick {node?:string;edges?:Edge[];action?:string}
-interface VisibleNode {id:string;base:T.Vector3;position:T.Vector3;phase:number;radius:number}
+interface VisibleNode {id:string;base:T.Vector3;position:T.Vector3;phase:number;radius:number;index:number;connections:number[]}
 interface EdgeBin {from:VisibleNode;to:VisibleNode;edges:Edge[];color:T.Color;curve:number;token:boolean;selected:boolean}
 interface ButtonBounds {action:Action;x:number;y:number;w:number;h:number}
 export interface Metrics {
@@ -31,6 +34,9 @@ class SpatialPanel {
   readonly mesh:T.Mesh<T.PlaneGeometry,T.MeshBasicMaterial>;
   readonly buttons:ButtonBounds[]=[];
   private key='';
+  private content?:Panel;
+  private accent='';
+  private moving=false;
   constructor(w:number,h:number,readonly width:number,readonly height:number){
     this.canvas.width=w;this.canvas.height=h;
     this.texture.colorSpace=T.SRGBColorSpace;
@@ -38,32 +44,69 @@ class SpatialPanel {
     this.mesh=new T.Mesh(new T.PlaneGeometry(width,height),new T.MeshBasicMaterial({map:this.texture}));
   }
   update(panel:Panel,accent:string){
-    const key=JSON.stringify([panel,accent]);if(key===this.key)return;this.key=key;
+    this.content=panel;this.accent=accent;
+    const key=JSON.stringify([panel,accent,this.moving]);if(key===this.key)return;this.key=key;
     const c=this.canvas.getContext('2d')!,w=this.canvas.width,h=this.canvas.height;
     c.fillStyle='#24171c';c.fillRect(0,0,w,h);
     c.fillStyle=accent;c.fillRect(0,0,w,8);
-    c.fillStyle='#fff0e2';c.font='600 33px system-ui';c.fillText(panel.title,24,51,w-48);
+    c.fillStyle='#fff0e2';c.font='600 33px system-ui';c.fillText(panel.title,24,51,w-(panel.clock?267:153));
     c.font='23px system-ui';
+    if(panel.clock){
+      c.textAlign='right';c.fillText(panel.clock,w-130,49);c.textAlign='left';
+    }
     let y=83;
     for(const text of panel.lines.slice(0,7)){c.fillText(text,24,y,w-48);y+=29;}
     this.buttons.length=0;
+    const put=(action:Action,x:number,y:number,width:number)=>{
+      c.beginPath();c.roundRect(x,y,width,42,7);
+      c.fillStyle=action.active?'#79413b':action.disabled?'#242025':'#3e2a2e';c.fill();
+      c.strokeStyle=action.active?'#e1a98a':'#80585b';c.stroke();
+      c.fillStyle=action.disabled?'#c2afad':'#fff0e2';c.fillText(action.text,x+14,y+28,width-25);
+      this.buttons.push({action,x,y,w:width,h:42});
+    };
+    put({id:'move-panel',text:this.moving?'Drop':'Move',active:this.moving},w-108,19,84);
+    const footer=panel.actions.filter(action=>action.id==='close'||action.id==='modal-back');
+    const bottom=h-(footer.length?76:12);
+    if(panel.table){
+      const {columns,rows}=panel.table;
+      const col=(w-48)/columns.length;
+      c.font='600 22px system-ui';c.fillStyle='#edbd9e';
+      columns.forEach((value,i)=>c.fillText(value,35+i*col,y+12,col-17));
+      y+=25;
+      c.font='21px system-ui';
+      for(const row of rows){
+        if(y+50>bottom)break;
+        c.fillStyle='#38262b';c.fillRect(24,y,w-48,43);
+        c.fillStyle='#fff0e2';
+        row.cells.forEach((value,i)=>c.fillText(value,35+i*col,y+28,col-17));
+        this.buttons.push({action:{id:row.id,text:''},x:24,y,w:w-48,h:43});
+        y+=50;
+      }
+      c.font='23px system-ui';
+    }
     let x=24,last='';
     y=Math.min(y+9,h-73);
     for(const action of panel.actions){
+      if(action.id==='close'||action.id==='modal-back')continue;
       const size=Math.max(68,c.measureText(action.text).width+29);
       if(x+size>w-20||(last&&action.group&&action.group!==last)){x=24;y+=49;}
-      if(y+44>h)break;
-      c.beginPath();c.roundRect(x,y,size,42,7);
-      c.fillStyle=action.active?'#79413b':action.disabled?'#242025':'#3e2a2e';c.fill();
-      c.strokeStyle=action.active?'#e1a98a':'#80585b';c.stroke();
-      c.fillStyle=action.disabled?'#c2afad':'#fff0e2';c.fillText(action.text,x+14,y+28,size-25);
-      this.buttons.push({action,x,y,w:size,h:42});x+=size+8;last=action.group??'';
+      if(y+44>bottom)break;
+      put(action,x,y,size);x+=size+8;last=action.group??'';
+    }
+    for(const action of footer){
+      const size=Math.max(96,c.measureText(action.text).width+36);
+      put(action,action.id==='close'?w-24-size:24,h-60,size);
     }
     this.texture.needsUpdate=true;
   }
   getAction(uv:T.Vector2){
     const x=uv.x*this.canvas.width,y=(1-uv.y)*this.canvas.height;
     return this.buttons.find(b=>!b.action.disabled&&x>=b.x&&x<=b.x+b.w&&y>=b.y&&y<=b.y+b.h)?.action.id;
+  }
+  setMoving(moving:boolean){
+    if(this.moving===moving)return;
+    this.moving=moving;
+    if(this.content)this.update(this.content,this.accent);
   }
   dispose(){this.texture.dispose();this.mesh.geometry.dispose();this.mesh.material.dispose();}
 }
@@ -89,6 +132,9 @@ export class InvestigationScene {
   private backgroundTexture=new T.CanvasTexture(this.backgroundCanvas);
   private labelIds:string[]=[];
   private positions=new Map<string,T.Vector3>();
+  private movedNodes=new Map<string,T.Vector3>();
+  private nodeTurns=new Map<string,{yaw:number;pitch:number}>();
+  private visibleById=new Map<string,VisibleNode>();
   private visible:VisibleNode[]=[];
   private bins:EdgeBin[]=[];
   private graph:Graph|null=null;
@@ -96,7 +142,7 @@ export class InvestigationScene {
   private selected='';
   private selectedEdge='';
   private annotations:Snapshot['annotations']={};
-  private options:SceneOptions={quality:'Auto',motion:0,nodeBudget:600,edgeBudget:1200,aggregate:true,accent:'#420303',eth:'#e9bb83',token:'#c7b9ef'};
+  private options:SceneOptions={quality:'Auto',motion:0,nodeBudget:600,edgeBudget:1200,aggregate:true,accent:'#420303',eth:'#e9bb83',token:'#c7b9ef',gripSensitivity:2};
   private autoLevel=1;
   private frames=new Float32Array(360);
   private cpuFrames=new Float32Array(360);
@@ -133,10 +179,18 @@ export class InvestigationScene {
   private grips=[false,false];
   private grabbing=-1;
   private previousGripSpan=0;
+  private grabbedPanel:SpatialPanel|undefined;
+  private grabbedNode='';
+  private pointedPanel:SpatialPanel|undefined;
+  private panelController=-1;
+  private panelDepth=0;
+  private panelAnchor=new T.Vector3();
+  private panelPreviousAnchor=new T.Vector3();
   private secondGrip=new T.Vector3();
   private pressedAtX=0;
   private pressedAtY=0;
-  private xrButtonChanged=0;
+  private expandPressed=false;
+  private backPressed=false;
   private xrScale=1;
   private rootColor=rgb(0xd04739);
   private peerColor=rgb(0xc3b2be);
@@ -186,7 +240,7 @@ export class InvestigationScene {
     this.graphRoot.add(this.edges,this.nodes,this.arrows,this.indicators,this.ring);
     this.scene.add(this.graphRoot,this.grid,this.desk,this.xrRig);
     for(let i=0;i<LABEL_COUNT;i++){
-      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=48;
+      const canvas=document.createElement('canvas');canvas.width=256;canvas.height=72;
       const map=new T.CanvasTexture(canvas);map.colorSpace=T.SRGBColorSpace;map.generateMipmaps=false;map.minFilter=T.LinearFilter;
       const sprite=new T.Sprite(new T.SpriteMaterial({map,depthWrite:false}));
       sprite.scale.set(.93,.175,1);sprite.visible=false;this.labels.push(sprite);this.graphRoot.add(sprite);
@@ -197,9 +251,7 @@ export class InvestigationScene {
     this.controls.addEventListener('change',this.changed);
     this.savedCamera.copy(this.camera.position);
     this.xrRig.add(this.dock.mesh,this.inspector.mesh,this.xrPanel.mesh);
-    this.dock.mesh.position.set(0,.84,-2.3);this.dock.mesh.rotation.x=-.24;
-    this.inspector.mesh.position.set(1.36,1.59,-2.62);this.inspector.mesh.rotation.y=-.29;
-    this.xrPanel.mesh.position.set(0,1.6,-1.92);
+    this.resetPanels();
     this.xrPanel.mesh.visible=false;this.xrRig.visible=false;
     const handleGeometry=new T.CylinderGeometry(.026,.022,.105,6);
     const handleMaterial=new T.MeshBasicMaterial({color:0xb18a80});
@@ -210,10 +262,13 @@ export class InvestigationScene {
       ray.scale.z=5;controller.add(ray);this.xrRig.add(controller);
       const handle=new T.Mesh(handleGeometry,handleMaterial);
       handle.position.set(0,-.038,.018);handle.rotation.x=.39;controller.add(handle);
-      controller.addEventListener('select',()=>{const result=this.controllerHit(i);if(result)this.onPick(result);});
+      controller.addEventListener('select',()=>this.selectController(i));
       controller.addEventListener('squeezestart',()=>this.setGrip(i,true));
       controller.addEventListener('squeezeend',()=>this.setGrip(i,false));
-      controller.addEventListener('disconnected',()=>this.setGrip(i,false));
+      controller.addEventListener('disconnected',()=>{
+        this.setGrip(i,false);
+        if(this.panelController===i)this.stopPanelMove();
+      });
     }
     this.renderer.xr.addEventListener('sessionstart',this.sessionStart);
     this.renderer.xr.addEventListener('sessionend',this.sessionEnd);
@@ -260,7 +315,11 @@ export class InvestigationScene {
   setGraph(graph:Graph,key:string,selection:string,edge:string,annotations:Snapshot['annotations']){
     if(graph===this.graph&&key===this.viewKey&&selection===this.selected&&edge===this.selectedEdge&&annotations===this.annotations)return;
     const structural=this.viewKey!==key||graph.nodes.some(node=>!this.positions.has(node.id));
-    if(this.viewKey!==key){this.positions.clear();this.viewKey=key;}
+    if(this.viewKey!==key){
+      this.positions.clear();this.movedNodes.clear();this.nodeTurns.clear();
+      if(this.grabbedNode)this.grabbing=-1;
+      this.grabbedNode='';this.viewKey=key;
+    }
     this.graph=graph;this.selected=selection;this.selectedEdge=edge;this.annotations=annotations;
     if(structural)this.layout();
     this.rebuild();
@@ -292,12 +351,15 @@ export class InvestigationScene {
     const maxEdges=Math.min(profile.edges,this.options.edgeBudget);
     const byId=new Map<string,VisibleNode>();
     const focused=graph.edges.find(e=>e.id===this.selectedEdge);
-    const prioritized=new Set([graph.rootAddress,this.selected,focused?.source,focused?.target,...graph.nodes.map(n=>n.id)]);
+    const grabbed=graph.nodes.some(node=>node.id===this.grabbedNode)?this.grabbedNode:undefined;
+    const prioritized=new Set([graph.rootAddress,grabbed,this.selected,focused?.source,focused?.target,...graph.nodes.map(n=>n.id)]);
     for(const id of prioritized){
       if(!id||byId.size>=maxNodes)continue;
       const base=this.positions.get(id);if(!base)continue;
-      byId.set(id,{id,base,position:base.clone(),phase:byId.size*1.73,radius:id===graph.rootAddress?.33:id===this.selected?.239:.157});
+      byId.set(id,{id,base,position:base.clone(),phase:byId.size*1.73,radius:id===graph.rootAddress?.33:id===this.selected?.239:.157,
+        index:byId.size,connections:[]});
     }
+    this.visibleById=byId;
     this.visible=[...byId.values()];
     const bins=new Map<string,EdgeBin>();
     const transferEdges=focused?[focused,...graph.edges.filter(e=>e.id!==focused.id)]:graph.edges;
@@ -313,13 +375,17 @@ export class InvestigationScene {
       bins.set(key,{from,to,edges:[edge],color,curve:((bins.size%5)-2)*.048,token,selected:highlight});
     }
     this.bins=[...bins.values()];
+    this.bins.forEach((bin,index)=>{
+      bin.from.connections.push(index);
+      if(bin.from!==bin.to)bin.to.connections.push(index);
+    });
     this.nodes.count=this.visible.length;
     this.arrows.count=this.bins.length;
     for(let i=0;i<this.visible.length;i++){
       const node=this.visible[i];
       const annotation=this.annotations[node.id];
-      const c=node.id===graph.rootAddress?this.rootColor:
-        node.id===this.selected?this.selectedColor:annotation?new T.Color(annotation.color):this.peerColor;
+      const c=annotation?new T.Color(annotation.color):node.id===graph.rootAddress?this.rootColor:
+        node.id===this.selected?this.selectedColor:this.peerColor;
       this.nodes.setColorAt(i,c);
     }
     if(this.nodes.instanceColor)this.nodes.instanceColor.needsUpdate=true;
@@ -329,11 +395,19 @@ export class InvestigationScene {
     for(let i=0;i<this.labels.length;i++){
       const sprite=this.labels[i],node=panelLabels[i];sprite.visible=!!node;
       if(!node)continue;
-      const title=node.id===graph.rootAddress?'ROOT':this.annotations[node.id]?.label||shorten(node.id);
-      if(this.labelIds[i]===title)continue;this.labelIds[i]=title;
+      const annotation=this.annotations[node.id];
+      const title=node.id===graph.rootAddress?(annotation?.label?'ROOT · '+annotation.label:'ROOT'):annotation?.label||shorten(node.id);
+      const cluster=annotation?.cluster??'';
+      const labelKey=title+'\n'+cluster;
+      if(this.labelIds[i]===labelKey)continue;this.labelIds[i]=labelKey;
       const map=sprite.material.map!,c=(map.image as HTMLCanvasElement).getContext('2d')!;
-      c.clearRect(0,0,256,48);c.fillStyle='#281a20';c.beginPath();c.roundRect(2,2,252,44,12);c.fill();
-      c.fillStyle='#ffe3cb';c.font='500 23px monospace';c.textAlign='center';c.textBaseline='middle';c.fillText(title,128,24,236);
+      const height=cluster?68:46;
+      sprite.scale.set(.93,cluster?.26:.175,1);
+      c.clearRect(0,0,256,72);c.fillStyle='#281a20';c.beginPath();c.roundRect(2,36-height/2,252,height,12);c.fill();
+      c.fillStyle='#ffe3cb';c.font='500 23px monospace';c.textAlign='center';c.textBaseline='middle';c.fillText(title,128,cluster?22:36,236);
+      if(cluster){
+        c.fillStyle='#f0bd9b';c.font='600 17px system-ui';c.fillText('Cluster: '+cluster,128,51,233);
+      }
       map.needsUpdate=true;
     }
     this.grid.visible=this.level()>0;
@@ -359,44 +433,59 @@ export class InvestigationScene {
       out.y+=Math.sin(Math.PI*f)*bin.curve;
     }
   }
+  private placeNode(node:VisibleNode){
+    const i=node.index;
+    const turn=this.nodeTurns.get(node.id);
+    this.animation.position.copy(node.position);this.animation.scale.setScalar(node.radius);
+    this.animation.rotation.set(.22+(turn?.pitch??0),.31+i*.39+(turn?.yaw??0),.04);this.animation.updateMatrix();
+    this.nodes.setMatrixAt(i,this.animation.matrix);
+    if(i<this.labels.length){
+      this.labels[i].position.copy(node.position);this.labels[i].position.y-=node.radius+.12;
+    }
+    if(node.id===this.selected){
+      this.brackets.position.copy(node.position);this.brackets.position.z+=node.radius*.78;
+      this.brackets.scale.setScalar(node.radius*1.14);
+    }
+    if(i===0){
+      this.ring.position.copy(node.position);this.ring.scale.setScalar(node.radius*1.35);
+      this.ring.rotation.set(1.02+(turn?.pitch??0),.37+(turn?.yaw??0),.45);
+    }
+  }
+  private writeEdge(i:number,segments:number,writeColors:boolean){
+    const bin=this.bins[i];
+    let offset=i*segments*6;
+    for(let j=0;j<segments;j++){
+      this.edgePoint(bin,j/segments,this.temp);
+      this.edgePoint(bin,(j+(bin.token?.64:1))/segments,this.direction);
+      this.temp.toArray(this.edgePositions,offset);this.direction.toArray(this.edgePositions,offset+3);
+      if(writeColors){bin.color.toArray(this.edgeColors,offset);bin.color.toArray(this.edgeColors,offset+3);}
+      offset+=6;
+    }
+    this.edgePoint(bin,.74,this.temp);this.edgePoint(bin,.70,this.direction);
+    this.direction.subVectors(this.temp,this.direction).normalize();
+    if(this.direction.lengthSq()<.001)this.direction.set(0,1,0);
+    this.animation.position.copy(this.temp);
+    this.animation.scale.setScalar(bin.selected?1.46:1);
+    this.animation.quaternion.setFromUnitVectors(this.axis,this.direction);
+    this.animation.updateMatrix();this.arrows.setMatrixAt(i,this.animation.matrix);
+  }
   private updateGeometry(time:number){
-    for(let i=0;i<this.visible.length;i++){
-      const n=this.visible[i];
-      n.position.copy(n.base);
-      if(i>0&&i<32&&this.options.motion)n.position.y+=Math.sin(time*.00085+n.phase)*this.options.motion*.032;
-      this.animation.position.copy(n.position);this.animation.scale.setScalar(n.radius);
-      this.animation.rotation.set(.22,.31+i*.39,.04);this.animation.updateMatrix();
-      this.nodes.setMatrixAt(i,this.animation.matrix);
-      if(i<this.labels.length){
-        this.labels[i].position.copy(n.position);this.labels[i].position.y-=n.radius+.12;
+    for(const node of this.visible){
+      const moved=this.movedNodes.get(node.id);
+      node.position.copy(moved??node.base);
+      if(!moved&&node.index>0&&node.index<32&&this.options.motion){
+        node.position.y+=Math.sin(time*.00085+node.phase)*this.options.motion*.032;
       }
-      if(n.id===this.selected){
-        this.brackets.position.copy(n.position);this.brackets.position.z+=n.radius*.78;
-        this.brackets.scale.setScalar(n.radius*1.14);
-      }
+      this.placeNode(node);
     }
     this.nodes.instanceMatrix.needsUpdate=true;
-    const root=this.visible[0];
-    this.ring.visible=!!root;
+    this.ring.visible=!!this.visible.length;
     this.brackets.visible=!!this.selected&&this.visible.some(this.isSelectedNode);
-    if(root){this.ring.position.copy(root.position);this.ring.scale.setScalar(root.radius*1.35);}
     const segments=this.profile().segments;
-    let offset=0,animated=0;
+    let animated=0;
     for(let i=0;i<this.bins.length;i++){
       const bin=this.bins[i];
-      for(let j=0;j<segments;j++){
-        this.edgePoint(bin,j/segments,this.temp);
-        this.edgePoint(bin,(j+(bin.token?.64:1))/segments,this.direction);
-        this.temp.toArray(this.edgePositions,offset);this.direction.toArray(this.edgePositions,offset+3);
-        bin.color.toArray(this.edgeColors,offset);bin.color.toArray(this.edgeColors,offset+3);offset+=6;
-      }
-      this.edgePoint(bin,.74,this.temp);this.edgePoint(bin,.70,this.direction);
-      this.direction.subVectors(this.temp,this.direction).normalize();
-      if(this.direction.lengthSq()<.001)this.direction.set(0,1,0);
-      this.animation.position.copy(this.temp);
-      this.animation.scale.setScalar(bin.selected?1.46:1);
-      this.animation.quaternion.setFromUnitVectors(this.axis,this.direction);
-      this.animation.updateMatrix();this.arrows.setMatrixAt(i,this.animation.matrix);
+      this.writeEdge(i,segments,true);
       if(this.options.motion&&bin.selected&&animated<1){
         this.edgePoint(bin,(time*.00024+i*.1)%1,this.animation.position);
         this.animation.scale.setScalar(1);this.animation.updateMatrix();this.indicators.setMatrixAt(animated++,this.animation.matrix);
@@ -405,7 +494,7 @@ export class InvestigationScene {
     this.indicators.count=animated;
     if(animated)this.indicators.instanceMatrix.needsUpdate=true;
     this.arrows.instanceMatrix.needsUpdate=true;
-    this.edges.geometry.setDrawRange(0,offset/3);
+    this.edges.geometry.setDrawRange(0,this.bins.length*segments*2);
     this.edges.geometry.attributes.position.needsUpdate=true;
     this.edges.geometry.attributes.color.needsUpdate=true;
   }
@@ -413,7 +502,41 @@ export class InvestigationScene {
   setPanels(dock:Panel,inspect:Panel,modal?:Panel){
     this.dock.update(dock,this.options.accent);this.inspector.update(inspect,this.options.accent);
     this.xrPanel.mesh.visible=!!modal;
+    if(!modal&&this.pointedPanel===this.xrPanel)this.stopPanelMove();
     if(modal)this.xrPanel.update(modal,this.options.accent);
+    this.dirty=true;
+  }
+  resetPanels(){
+    this.stopPanelMove();
+    if(this.grabbedPanel){this.grabbedPanel=undefined;this.grabbing=-1;}
+    this.dock.mesh.position.set(0,.84,-2.3);
+    this.inspector.mesh.position.set(1.36,1.59,-2.62);
+    this.xrPanel.mesh.position.set(0,1.6,-1.92);
+    this.dock.mesh.rotation.set(-.24,0,0,'YXZ');
+    this.inspector.mesh.rotation.set(0,-.29,0,'YXZ');
+    this.xrPanel.mesh.rotation.set(0,0,0,'YXZ');
+  }
+  resetNodePositions(){
+    this.movedNodes.clear();
+    this.nodeTurns.clear();
+    if(this.grabbedNode)this.grabbing=-1;
+    this.grabbedNode='';
+    if(this.graph)this.rebuild();
+  }
+  rotateNode(id:string,yaw:number,pitch:number){
+    const node=this.visibleById.get(id);
+    if(!node||(!yaw&&!pitch))return;
+    let turn=this.nodeTurns.get(id);
+    if(!turn){turn={yaw:0,pitch:0};this.nodeTurns.set(id,turn);}
+    turn.yaw=(turn.yaw+yaw)%(Math.PI*2);
+    turn.pitch=(turn.pitch+pitch)%(Math.PI*2);
+    this.placeNode(node);
+    this.nodes.instanceMatrix.needsUpdate=true;
+    this.dirty=true;
+  }
+  rotateGraph(yaw:number){
+    if(!yaw)return;
+    this.graphRoot.rotateY(yaw);
     this.dirty=true;
   }
   center(){
@@ -449,14 +572,29 @@ export class InvestigationScene {
     this.setBackdrop();this.center();this.resetStats();this.onSession(true);
   };
   private sessionEnd=()=>{
-    this.xrRig.visible=false;this.grabbing=-1;this.grips.fill(false);this.previousGripSpan=0;this.controls.enabled=true;
+    this.stopPanelMove();
+    this.xrRig.visible=false;this.grabbing=-1;this.grips.fill(false);this.previousGripSpan=0;this.grabbedPanel=undefined;this.grabbedNode='';this.controls.enabled=true;
     this.graphRoot.position.set(0,0,0);this.graphRoot.rotation.set(0,0,0);this.graphRoot.scale.setScalar(1);
+    this.expandPressed=false;this.backPressed=false;
     this.camera.position.copy(this.savedCamera);this.controls.update();
     this.setBackdrop();this.resize();this.resetStats();this.onSession(false);
   };
   private setGrip(index:number,pressed:boolean){
+    if(this.grips[index]===pressed)return;
     this.grips[index]=pressed;
-    this.grabbing=pressed?index:this.grips[1-index]?1-index:-1;
+    if(this.pointedPanel)return;
+    if(pressed&&this.grabbing<0){
+      this.setControllerRay(index);
+      this.grabbedPanel=this.xrPanel.mesh.visible
+        ? this.panelIntersection(this.xrPanel)?this.xrPanel:undefined
+        : this.panelIntersection(this.dock)?this.dock:this.panelIntersection(this.inspector)?this.inspector:undefined;
+      if(this.xrPanel.mesh.visible&&!this.grabbedPanel)return;
+      this.grabbedNode=!this.grabbedPanel?this.pickNode()?.id??'':'';
+      this.grabbing=index;
+    }else if(!pressed&&this.grabbing===index){
+      this.grabbing=!this.grabbedPanel&&!this.grabbedNode&&this.grips[1-index]?1-index:-1;
+      this.grabbedPanel=undefined;this.grabbedNode='';
+    }
     this.previousGripSpan=0;
     if(this.grabbing>=0)this.controllers[this.grabbing].getWorldPosition(this.previousGrip);
   }
@@ -468,20 +606,57 @@ export class InvestigationScene {
     this.raycaster.setFromCamera(this.ndc,this.camera);
     const pick=this.pickGraph();if(pick)this.onPick(pick);
   };
-  private controllerHit(index:number){
+  private setControllerRay(index:number){
     const c=this.controllers[index];c.updateWorldMatrix(true,false);
     this.raycaster.ray.origin.setFromMatrixPosition(c.matrixWorld);
     this.raycaster.ray.direction.set(0,0,-1).transformDirection(c.matrixWorld);
-    if(this.xrPanel.mesh.visible)return this.hitPanel(this.xrPanel);
-    return this.hitPanel(this.dock)||this.hitPanel(this.inspector)||this.pickGraph();
   }
-  private hitPanel(panel:SpatialPanel):Pick|undefined {
+  private selectController(index:number){
+    if(this.pointedPanel){
+      if(this.panelController===index)this.stopPanelMove();
+      return;
+    }
+    this.setControllerRay(index);
+    const panels=this.xrPanel.mesh.visible?[this.xrPanel]:[this.dock,this.inspector];
+    for(const panel of panels){
+      const hit=this.panelIntersection(panel);
+      if(!hit)continue;
+      const action=hit.uv&&panel.getAction(hit.uv);
+      if(action==='move-panel')this.startPanelMove(panel,index,hit.distance);
+      else if(action)this.onPick({action});
+      return;
+    }
+    if(!this.xrPanel.mesh.visible){
+      const pick=this.pickGraph();if(pick)this.onPick(pick);
+    }
+  }
+  private startPanelMove(panel:SpatialPanel,index:number,distance:number){
+    this.grabbing=-1;this.grabbedPanel=undefined;this.grabbedNode='';
+    this.pointedPanel=panel;this.panelController=index;this.panelDepth=distance;
+    this.raycaster.ray.at(distance,this.panelPreviousAnchor);
+    panel.setMoving(true);
+  }
+  private stopPanelMove(){
+    this.pointedPanel?.setMoving(false);this.pointedPanel=undefined;this.panelController=-1;
+  }
+  private movePanel(panel:SpatialPanel,delta:T.Vector3){
+    const position=panel.mesh.position.addScaledVector(delta,this.options.gripSensitivity);
+    position.x=T.MathUtils.clamp(position.x,-3.6,3.6);
+    position.y=T.MathUtils.clamp(position.y,.4,3);
+    position.z=T.MathUtils.clamp(position.z,-7,-.65);
+  }
+  private rotatePanel(panel:SpatialPanel,yaw:number,pitch:number){
+    if(!yaw&&!pitch)return;
+    const rotation=panel.mesh.rotation;
+    rotation.y=T.MathUtils.clamp(rotation.y+yaw,-1.24,1.24);
+    rotation.x=T.MathUtils.clamp(rotation.x+pitch,-1,1);
+  }
+  private panelIntersection(panel:SpatialPanel){
+    panel.mesh.updateWorldMatrix(true,false);
     this.hits.length=0;this.raycaster.intersectObject(panel.mesh,false,this.hits);
-    if(!this.hits.length)return;
-    const uv=this.hits[0].uv, action=uv&&panel.getAction(uv);
-    return action?{action}:{};
+    return this.hits[0];
   }
-  private pickGraph():Pick|undefined {
+  private pickNode(){
     this.graphRoot.updateWorldMatrix(true,false);
     const ray=this.raycaster.ray;
     this.origin.copy(ray.origin);this.direction.copy(ray.direction).add(ray.origin);
@@ -494,9 +669,13 @@ export class InvestigationScene {
       const depth=this.temp.subVectors(n.position,ray.origin).dot(ray.direction);
       if(depth>=0&&depth<best){best=depth;choice=n;}
     }
-    if(choice)return {node:choice.id};
+    return choice;
+  }
+  private pickGraph():Pick|undefined {
+    const node=this.pickNode();if(node)return {node:node.id};
+    const ray=this.raycaster.ray;
     let connection:EdgeBin|undefined;
-    best=.087**2;
+    let best=.087**2;
     for(const bin of this.bins){
       for(let i=0;i<4;i++){
         this.edgePoint(bin,i/4,this.temp);this.edgePoint(bin,(i+1)/4,this.normal);
@@ -505,6 +684,24 @@ export class InvestigationScene {
       }
     }
     if(connection)return {edges:connection.edges};
+  }
+  private moveGrabbedNode(){
+    const node=this.visibleById.get(this.grabbedNode);
+    if(!node||this.localGrip.distanceToSquared(this.previousGrip)<1e-10)return;
+    const to=this.graphRoot.worldToLocal(this.temp.copy(this.localGrip));
+    const from=this.graphRoot.worldToLocal(this.direction.copy(this.previousGrip));
+    let moved=this.movedNodes.get(node.id);
+    if(!moved){moved=node.position.clone();this.movedNodes.set(node.id,moved);}
+    moved.addScaledVector(to.sub(from),this.options.gripSensitivity);
+    node.position.copy(moved);
+    this.placeNode(node);
+    this.nodes.instanceMatrix.needsUpdate=true;
+    const bound=this.nodes.boundingSphere;
+    if(bound)bound.radius=Math.max(bound.radius,bound.center.distanceTo(node.position)+node.radius+.3);
+    const segments=this.profile().segments;
+    for(const index of node.connections)this.writeEdge(index,segments,false);
+    this.arrows.instanceMatrix.needsUpdate=true;
+    this.edges.geometry.attributes.position.needsUpdate=true;
   }
   private resetStats(){this.cursor=0;this.samples=0;this.lastFrame=0;this.lastStats=0;this.qualityWindows=0;}
   benchmark(enabled:boolean){
@@ -529,28 +726,55 @@ export class InvestigationScene {
     const begin=performance.now();
     const dt=this.lastFrame?time-this.lastFrame:0;this.lastFrame=time;
     if(xr){
-      if(this.grabbing>=0){
+      if(this.pointedPanel){
+        this.setControllerRay(this.panelController);
+        this.raycaster.ray.at(this.panelDepth,this.panelAnchor);
+        this.movePanel(this.pointedPanel,this.temp.subVectors(this.panelAnchor,this.panelPreviousAnchor));
+        this.panelPreviousAnchor.copy(this.panelAnchor);
+      }else if(this.grabbing>=0){
         this.controllers[this.grabbing].getWorldPosition(this.localGrip);
-        if(this.grips[0]&&this.grips[1]){
+        if(this.grabbedPanel){
+          this.movePanel(this.grabbedPanel,this.temp.subVectors(this.localGrip,this.previousGrip));
+        }else if(this.grabbedNode)this.moveGrabbedNode();
+        else if(this.grips[0]&&this.grips[1]){
           this.controllers[1-this.grabbing].getWorldPosition(this.secondGrip);
           const span=this.localGrip.distanceTo(this.secondGrip);
           if(this.previousGripSpan>.06&&span>.06)this.zoom(span/this.previousGripSpan);
           this.previousGripSpan=span;
-        }else this.graphRoot.position.add(this.temp.subVectors(this.localGrip,this.previousGrip));
+        }else this.graphRoot.position.addScaledVector(this.temp.subVectors(this.localGrip,this.previousGrip),this.options.gripSensitivity);
         this.previousGrip.copy(this.localGrip);
       }
       const session=this.renderer.xr.getSession();
       if(session){
         const step=Math.min(dt,40);
+        const panel=this.pointedPanel??this.grabbedPanel;
+        let panelYaw=0,panelPitch=0;
+        let expand=false,back=false;
         for(const input of session.inputSources){
-          const horizontal=input.gamepad?.axes[2]??0;
-          const vertical=input.gamepad?.axes[3]??0;
-          if(Math.abs(horizontal)>.3)this.graphRoot.rotateY(horizontal*step*.0016);
-          if(Math.abs(vertical)>.3)this.zoom(Math.exp(-vertical*step*.0015));
+          const axes=input.gamepad?.axes;
+          const stick=axes&&axes.length>=4?2:0;
+          const horizontal=axes?.[stick]??0;
+          const vertical=axes?.[stick+1]??0;
+          const yaw=Math.abs(horizontal)>.3?horizontal*step*.0016:0;
+          const pitch=Math.abs(vertical)>.3?vertical*step*.0015:0;
+          if(panel){
+            if(Math.abs(yaw)>Math.abs(panelYaw))panelYaw=yaw;
+            if(Math.abs(pitch)>Math.abs(panelPitch))panelPitch=pitch;
+          }else if(!this.xrPanel.mesh.visible){
+            if(this.grabbedNode)this.rotateNode(this.grabbedNode,yaw,pitch);
+            else{
+              this.rotateGraph(yaw);
+              if(pitch)this.zoom(Math.exp(-pitch));
+            }
+          }
           const button=input.gamepad?.buttons;
-          if(button?.[4]?.pressed&&time-this.xrButtonChanged>650){this.xrButtonChanged=time;this.onPick({action:'expand'});}
-          if(button?.[5]?.pressed&&time-this.xrButtonChanged>650){this.xrButtonChanged=time;this.onPick({action:'back'});}
+          expand||=!!button?.[4]?.pressed;
+          back||=!!button?.[5]?.pressed;
         }
+        if(panel)this.rotatePanel(panel,panelYaw,panelPitch);
+        if(back&&!this.backPressed)this.onPick({action:'back'});
+        if(expand&&!this.expandPressed&&!this.xrPanel.mesh.visible)this.onPick({action:'expand'});
+        this.backPressed=back;this.expandPressed=expand;
       }
     }
     if(this.options.motion>0&&time-this.lastMotion>=1000/this.profile().hz){

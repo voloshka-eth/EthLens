@@ -3,6 +3,7 @@ import { randomBytes, randomInt, timingSafeEqual } from 'node:crypto';
 const targetPattern = /^0x(?:[a-fA-F0-9]{40}|[a-fA-F0-9]{64})$/;
 const pairingLifetime = 120_000;
 const sessionLifetime = 900_000;
+const maxShareBytes = 256 * 1024;
 const token = () => randomBytes(32).toString('hex');
 
 export function companionRelay() {
@@ -31,9 +32,12 @@ export function companionRelay() {
     }
     try {
       let raw = '';
+      let bytes = 0;
+      const maxBody=path==='/relay/share'?maxShareBytes+64*1024:1024;
       for await (const chunk of req) {
+        bytes+=chunk.length;
+        if(bytes>maxBody)return reply(res,413,{error:'Use the browser to download larger snapshots.'});
         raw += chunk;
-        if (raw.length > 1024) return reply(res,413,{error:'Request too large.'});
       }
       const body = JSON.parse(raw);
       if (!body || typeof body !== 'object') return reply(res,400,{error:'Invalid request.'});
@@ -50,7 +54,7 @@ export function companionRelay() {
         let code;
         do { code = String(randomInt(10000000,100000000)); } while(codes.has(code));
         const id = token(), receiver = token();
-        sessions.set(id,{code,codeExpires:now+pairingLifetime,expires:now+sessionLifetime,receiver,sender:null,pending:null,lastSend:0});
+        sessions.set(id,{code,codeExpires:now+pairingLifetime,expires:now+sessionLifetime,receiver,sender:null,pending:null,lastSend:0,shared:null});
         codes.set(code,id);
         return reply(res,200,{id,code,receiver,codeExpires:now+pairingLifetime,expires:now+sessionLifetime});
       }
@@ -63,7 +67,7 @@ export function companionRelay() {
         return reply(res,200,{id,sender:s.sender});
       }
       const s = typeof body.id === 'string' && sessions.get(body.id);
-      const secret = path === '/relay/send' ? s?.sender : s?.receiver;
+      const secret = path === '/relay/send'||path === '/relay/inbox' ? s?.sender : s?.receiver;
       if (!secret || typeof body.token !== 'string' || !/^[a-f0-9]{64}$/.test(body.token)
         || !timingSafeEqual(Buffer.from(secret,'hex'),Buffer.from(body.token,'hex'))) {
         return reply(res,401,{error:'Pairing disconnected or expired.'});
@@ -76,6 +80,25 @@ export function companionRelay() {
         return reply(res,200,{sent:true});
       }
       if (path === '/relay/poll') return reply(res,200,{paired:!!s.sender,target:s.pending});
+      if(path==='/relay/share'){
+        const {type,value}=body;
+        if(!s.sender)return reply(res,409,{error:'Connect a Companion first.'});
+        if(typeof value!=='string'||!['text','snapshot'].includes(type))return reply(res,400,{error:'Invalid share payload.'});
+        if(Buffer.byteLength(value,'utf8')>maxShareBytes)return reply(res,413,{error:'Use the browser to download larger snapshots.'});
+        if(type==='text'&&(!value||value.length>2048))return reply(res,400,{error:'Invalid share text.'});
+        if(type==='snapshot'){
+          const snapshot=JSON.parse(value);
+          if(snapshot?.version!==1||!Array.isArray(snapshot.graph?.nodes)||!Array.isArray(snapshot.graph?.edges)){
+            return reply(res,400,{error:'Only EthLens investigation snapshots can be shared.'});
+          }
+        }
+        s.shared={type,value};
+        return reply(res,200,{shared:true});
+      }
+      if(path==='/relay/inbox'){
+        const shared=s.shared;s.shared=null;
+        return reply(res,200,{shared});
+      }
       if (path === '/relay/ack') {
         if (body.target === s.pending) s.pending = null;
         return reply(res,200,{ok:true});

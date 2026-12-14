@@ -55,6 +55,19 @@ dialog::backdrop{background:#0b060ac7}
 .dialog-body,.stack{display:grid;gap:10px;margin-top:12px}
 .dialog-body textarea{min-height:94px;resize:vertical}
 .dialog-body p{overflow-wrap:anywhere}
+.dialog-footer{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-top:16px}
+.action-link{display:inline-flex;justify-self:start;align-items:center;min-height:37px;padding:7px 12px;border:1px solid #ffc5ac;border-radius:8px;
+  background:#f2b497;color:#321415;font-weight:650;text-decoration:none}
+.action-link:hover,.action-link:focus-visible{outline:2px solid var(--peach);outline-offset:2px}
+.node-swatch{display:inline-block;width:11px;height:11px;border:1px solid var(--muted);border-radius:50%;background:var(--swatch);vertical-align:baseline}
+.dialog-footer [data-action=close]{margin-left:auto}
+.table-wrap{overflow:auto;max-height:min(50vh,420px)}
+.transfer-table{width:100%;border-collapse:collapse;white-space:nowrap;text-align:left}
+.transfer-table th,.transfer-table td{padding:7px 10px;border-bottom:1px solid var(--line)}
+.transfer-table th{position:sticky;top:0;background:var(--panel);color:var(--muted)}
+.transfer-table td:not(:first-child){font-family:"Cascadia Mono",Consolas,monospace;font-size:12px}
+.transfer-table button{font:inherit}
+#clock{margin-left:auto;font-variant-numeric:tabular-nums}
 .debug{font-variant-numeric:tabular-nums;background:#1a1016;color:#ffddc6;padding:10px 24px}
 .companion{margin:7vh auto;width:min(490px,calc(100% - 30px));display:grid;gap:15px;padding:22px;border:1px solid var(--line);border-radius:15px;background:#25171b}
 .keyboard{display:grid;grid-template-columns:repeat(8,1fr);gap:5px}
