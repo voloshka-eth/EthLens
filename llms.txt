@@ -1,0 +1,66 @@
+# EthLens XR
+
+> EthLens XR is a local Ethereum Mainnet investigation workspace for desktop browsers and Meta Quest Browser. It lets you explore ETH and ERC-20 transfers in a directed 3D graph, inspect individual transactions, and save investigations for later review.
+
+### Quick start without an API key
+
+Install Git and Node.js 24 LTS or Node.js 22.12 or later in the Node 22 line. Run these commands in a terminal:
+
+```sh
+git clone https://github.com/voloshka-eth/EthLens.git
+cd EthLens
+npm run demo
+```
+
+Open [the sample investigation](http://127.0.0.1:5173/?fixture=25). It contains a synthetic graph with 25 nodes and runs with the frontend alone. The first run installs the required dependencies and builds the app. Press Ctrl+C to stop it.
+
+### Using live Ethereum Mainnet data
+
+Copy `backend/.env.example` to `backend/.env`. Set `ETH_RPC_URL` to your own Alchemy Ethereum Mainnet HTTP endpoint. Keep the key in the local environment file.
+
+From the repository root, run:
+
+```sh
+npm start
+```
+
+Open [EthLens](http://localhost:5173/). This starts the frontend on port 5173 and the backend on `127.0.0.1:80`. Both ports must be free. Press Ctrl+C to stop both servers.
+
+### Walk through an investigation
+
+1. Paste an Ethereum address, transaction hash, or supported explorer link into Search. An address is a starting point for exploring transfers. A transaction hash opens a specific transaction.
+2. Select a node to see address options. Select a connection to inspect the transaction, including its receipt, fee, and token transfers when available. Use **Transfer table** to inspect individual transfers in a list.
+3. Filter by asset or direction. Select an address and choose **Expand graph** to load more transfers around it. A graph marked partial can have more transfers beyond the current fetch or expansion limits.
+4. Label addresses or organize them into clusters. Use **Save** and **Snapshots** to revisit an investigation in the same browser. Use **Export JSON** and **Import JSON** to move an investigation between browsers.
+
+Arrows point from sender to recipient. Graph connectivity alone does not establish common wallet ownership or show that the same funds moved onward.
+
+### Use Meta Quest 2 over Wi-Fi
+
+Connect the computer and headset to the same network. Set `ETHLENS_HOST` to the computer's LAN IP and `ETHLENS_PORT` to a free port such as `8443`. Set `ETHLENS_CERT` and `ETHLENS_KEY` to the TLS certificate and key. The headset must trust the certificate, and the certificate must cover the address opened in the browser.
+
+Run `npm run demo` for the sample graph or `npm start` for live data. Open the computer's HTTPS address in Meta Quest Browser and select **Enter XR**. Add `/?fixture=25` to open the sample graph directly.
+
+Point and pull the trigger to select. Hold **Grip** while pointing at a node or panel to move it. Use the thumbstick to rotate or zoom, and **Center** to reset the graph view.
+
+### Send a wallet or transaction to Quest
+
+1. On Quest, open **Companion → Generate code**.
+2. On your phone or computer, open the Companion URL shown in Quest and enter the code.
+3. Paste an address or transaction hash and select **Send to XR**.
+4. Confirm the target in Quest. For an address, **Add as node** adds it to the current investigation.
+
+Both devices must reach the same EthLens server.
+
+### Common problems
+
+- **No Alchemy key:** Run `npm run demo` and open the sample investigation link.
+- **Port already in use:** Stop the existing process on port 5173 or, in live mode, backend port 80. The frontend port can also be changed with `ETHLENS_PORT`.
+- **Quest cannot reach the page:** Check the computer's current LAN IP, the frontend port, and whether the network allows devices to reach one another.
+- **Page opens but Enter XR is missing:** Open it in Meta Quest Browser and check that HTTPS loads with a certificate trusted by the headset.
+
+## Documentation
+
+- [README, setup, and screenshots](https://raw.githubusercontent.com/voloshka-eth/EthLens/main/README.md)
+- [Quest setup, USB development, Companion, and controls](https://raw.githubusercontent.com/voloshka-eth/EthLens/main/frontend/README.md)
+- [Backend environment template](https://raw.githubusercontent.com/voloshka-eth/EthLens/main/backend/.env.example)
